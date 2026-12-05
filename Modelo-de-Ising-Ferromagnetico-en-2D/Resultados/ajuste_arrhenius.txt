@@ -1,0 +1,17 @@
+RESULTADOS DEL AJUSTE DE ARRHENIUS
+
+J = 1.0
+H = -1.0
+Intervalo de ajuste: T <= 1.0
+Numero de puntos: 3
+
+Gamma = 9.867417
+Incertidumbre de Gamma = 0.159534
+A = 0.006337
+Incertidumbre de A = 0.001126
+Chi cuadrado = 1.657223
+Chi cuadrado reducido = 1.657223
+
+Gamma teorica = 10.000000
+Diferencia relativa = 1.3258 %
+Discrepancia = 0.8311 sigma
