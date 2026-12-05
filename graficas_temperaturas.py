@@ -1,10 +1,15 @@
+
 import pandas as pd
 import matplotlib.pyplot as plt
 import numpy as np
+from pathlib import Path
+
+# Localizacion de la carpeta de resultados
+carpeta = Path(__file__).resolve().parent / "Resultados"
 
 # Lectura de los resultados
 datos = pd.read_csv(
-    "Modelo-de-Ising-Ferromagnetico-en-2D/Resultados/temperatura_K1000.csv",
+    carpeta / "temperatura_K1000.csv",
     sep=";",
     decimal=","
 )
@@ -17,8 +22,7 @@ error = datos["Incertidumbre"]
 cpu = datos["Tiempo_CPU"]
 
 
-
-# Grafica del tiempo medio de escape (errores verticales de la incertidumbre estadística)
+# GRAFICA 1: TIEMPO MEDIO DE ESCAPE
 
 plt.figure(1, figsize=(8, 6))
 
@@ -33,14 +37,11 @@ plt.title("Tiempo medio de escape frente a la temperatura")
 plt.grid(alpha=0.3)
 plt.tight_layout()
 
-plt.savefig(
-    "Modelo-de-Ising-Ferromagnetico-en-2D/Resultados/grafica_temperatura.png",
-    dpi=300
-)
+plt.savefig(carpeta / "grafica_temperatura.png", dpi=300)
 
 
+# GRAFICA 2: ESCALA LOGARITMICA
 
-# Grafica en escala logaritmica
 plt.figure(2, figsize=(8, 6))
 
 plt.errorbar(T, tau, yerr=error,
@@ -56,10 +57,8 @@ plt.title("Tiempo medio de escape en escala logaritmica")
 plt.grid(alpha=0.3, which="both")
 plt.tight_layout()
 
-plt.savefig(
-    "Modelo-de-Ising-Ferromagnetico-en-2D/Resultados/grafica_temperatura_log.png",
-    dpi=300
-)
+plt.savefig(carpeta / "grafica_temperatura_log.png", dpi=300)
+
 
 # GRAFICA 3: REPRESENTACION DE ARRHENIUS
 
@@ -83,12 +82,10 @@ plt.title("Representacion de Arrhenius")
 plt.grid(alpha=0.3)
 plt.tight_layout()
 
-plt.savefig(
-    "Modelo-de-Ising-Ferromagnetico-en-2D/Resultados/grafica_arrhenius.png",
-    dpi=300
-)
+plt.savefig(carpeta / "grafica_arrhenius.png", dpi=300)
 
 
+# AJUSTE LINEAL PONDERADO
 
 # Seleccion del intervalo de bajas temperaturas
 mascara = T <= 1.0
@@ -151,13 +148,11 @@ plt.legend()
 plt.grid(alpha=0.3)
 plt.tight_layout()
 
-plt.savefig(
-    "Modelo-de-Ising-Ferromagnetico-en-2D/Resultados/ajuste_arrhenius.png",
-    dpi=300
-)
+plt.savefig(carpeta / "ajuste_arrhenius.png", dpi=300)
 
 
-# Calidad del ajuste
+# CALIDAD DEL AJUSTE
+
 residuos = y_ajuste - (pendiente*x_ajuste + ordenada)
 
 chi2 = np.sum((residuos/error_ajuste)**2)
@@ -193,7 +188,7 @@ print("Discrepancia en incertidumbres:", compatibilidad)
 # ALMACENAMIENTO DE LOS RESULTADOS DEL AJUSTE
 
 with open(
-    "Modelo-de-Ising-Ferromagnetico-en-2D/Resultados/ajuste_arrhenius.txt",
+    carpeta / "ajuste_arrhenius.txt",
     "w", encoding="utf-8"
 ) as archivo:
 
@@ -201,7 +196,7 @@ with open(
 
     archivo.write(f"J = {J}\n")
     archivo.write(f"H = {H}\n")
-    archivo.write(f"Intervalo de ajuste: T <= 1.0\n")
+    archivo.write("Intervalo de ajuste: T <= 1.0\n")
     archivo.write(f"Numero de puntos: {len(x_ajuste)}\n\n")
 
     archivo.write(f"Gamma = {Gamma:.6f}\n")
@@ -216,7 +211,6 @@ with open(
     archivo.write(f"Gamma teorica = {Gamma_teorica:.6f}\n")
     archivo.write(f"Diferencia relativa = {diferencia:.4f} %\n")
     archivo.write(f"Discrepancia = {compatibilidad:.4f} sigma\n")
-
 
 
 # GRAFICA 5: COSTE COMPUTACIONAL
@@ -234,10 +228,11 @@ plt.legend()
 plt.grid(alpha=0.3)
 plt.tight_layout()
 
-plt.savefig(
-    "Modelo-de-Ising-Ferromagnetico-en-2D/Resultados/grafica_cpu.png",
-    dpi=300
-)
+plt.savefig(carpeta / "grafica_cpu.png", dpi=300)
 
+
+# Mostrar todas las graficas simultaneamente
+print("Graficas y resultados guardados correctamente.")
+print("Carpeta de resultados:", carpeta)
 
 plt.show()
