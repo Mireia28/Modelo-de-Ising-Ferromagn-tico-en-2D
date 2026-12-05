@@ -2,13 +2,13 @@ program ising_convencional
 
     implicit none
 
-    ! Parametros del modelo
+! Parametros del modelo
     integer, parameter :: L = 10
     integer, parameter :: N = L*L
     real(8), parameter :: J = 1.0d0
     real(8) :: H, T
 
-    ! Variables del sistema
+! Variables del sistema
     integer :: spin(L,L)
     integer :: M
     integer :: ix, iy
@@ -18,19 +18,25 @@ program ising_convencional
     real(8) :: deltaE, P, r, tau
     integer(8):: intentos
 
-    ! Variables estadisticas
-    integer, parameter :: K = 100
+! Variables estadisticas
+    integer, parameter :: K = 1000
     integer :: simulacion
     real(8) :: tiempos(K)
     real(8) :: tau_media, desviacion, incertidumbre
 
-    ! Valores iniciales
+! Variables para medir el coste computacional
+    real(8) :: cpu_inicio, cpu_final, tiempo_cpu
+
+! Valores iniciales
     H = -1.0d0
     T = 1.5d0
 
 
-    !Bucle para calcular el tiempo de escape para K simulaciones independientes
+!Cálculo del CPU time
+    call cpu_time(cpu_inicio)
 
+
+!Bucle para calcular el tiempo de escape para K simulaciones independientes
     do simulacion = 1, K
     ! Inicializacion de la red
     spin = 1
@@ -93,6 +99,11 @@ program ising_convencional
 
     end do
 
+    call cpu_time(cpu_final)
+
+    tiempo_cpu = cpu_final - cpu_inicio
+
+
     print*, "Tamaño de la red:", L, "x", L
     print*, "Campo externo:", H
     print*, "Temperatura:", T
@@ -100,10 +111,11 @@ program ising_convencional
 
 
     tau_media = sum(tiempos)/K
-    print *, "Tiempo de escape promedio:", tau_media
+    print *, "Tiempo de escape promedio:", tau_media, "MCSS"
     desviacion = sqrt(sum((tiempos-tau_media)**2)/(K-1))
 
     incertidumbre = desviacion/sqrt(real(K,8))
     print *, "Incertidumbre del valor medio:", incertidumbre
-
+    print *, "Tiempo de CPU:", tiempo_cpu, " segundos"
+    print *, "Tiempo de CPU promedio por simulación:", tiempo_cpu/K, " segundos"
 end program ising_convencional
