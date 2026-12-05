@@ -15,7 +15,10 @@ program ising_convencional
     real(8) :: rx, ry
     integer :: ixp, ixm, iyp, iym
     integer :: vecinos
-    real(8) :: deltaE, P, r 
+    real(8) :: deltaE, P, r, tau
+    integer(8):: intentos
+
+  
 
     ! Valores iniciales
     H = -1.0d0
@@ -29,6 +32,12 @@ program ising_convencional
 
     print *, "Magnetizacion inicial:", M
 
+    intentos = 0
+  
+
+    !BUCLE HASTA QUE LA MAGNETIZACIÓN SEA CERO
+
+    do while (M>0)
 
     ! Inicializacion del generador de numeros aleatorios
     call random_seed()
@@ -41,9 +50,6 @@ program ising_convencional
     ix = int(rx*L) + 1
     iy = int(ry*L) + 1
 
-    print *, "Espin seleccionado:", ix, iy
-    print *, "Valor del espin:", spin(ix,iy)
-
     ! Condiciones periodicas de contorno
     ixp = modulo(ix,L) + 1
     ixm = modulo(ix-2,L) + 1
@@ -55,16 +61,13 @@ program ising_convencional
     vecinos = spin(ixp,iy) + spin(ixm,iy) + &
             spin(ix,iyp) + spin(ix,iym)
 
-    print *, "Suma de los vecinos:", vecinos
 
     ! Cálculo de la variación de energía (invertir spin aleatorio)
     deltaE= 2.0d0 *spin(ix,iy)*(J*vecinos +H)
-    print *, "Variación de energía:", deltaE
+  
 
     ! Probabilidad de inversion de Glauber
     P = 1.0d0 / (1.0d0 + exp(deltaE/T))
-
-    print *, "Probabilidad de inversion:", P
 
 
     ! Numero aleatorio para aceptar o rechazar
@@ -75,15 +78,16 @@ program ising_convencional
     M = M - 2*spin(ix,iy)
     spin(ix,iy) = -spin(ix,iy)
 
-    print *, "Cambio aceptado"
-
-    else
-
-        print *, "Cambio rechazado"
-
     end if
+    
+    
+    intentos= intentos +1
+    end do
+    tau = real(intentos,8)/N !tiempo de escape (unidades MCSS pasos de montecarlo por espin)
 
     print *, "Valor final del espin:", spin(ix,iy)
     print *, "Magnetizacion final:", M
-
+    print *, "Numero de intentos:", intentos
+    print *, "Tiempo de escape:", tau , "MCSS"
+    
 end program ising_convencional
