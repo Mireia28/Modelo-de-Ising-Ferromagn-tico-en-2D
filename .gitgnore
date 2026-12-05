@@ -1,0 +1,11 @@
+# Ejecutables de Fortran
+*.exe
+*.o
+*.mod
+
+# Entorno virtual de Python
+.venv/
+
+# Archivos temporales de Python
+__pycache__/
+*.pyc
