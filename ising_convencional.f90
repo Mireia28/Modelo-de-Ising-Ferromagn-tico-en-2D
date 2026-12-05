@@ -35,21 +35,22 @@ program ising_convencional
 !Cálculo del CPU time
     call cpu_time(cpu_inicio)
 
-
+! Inicializacion del generador de numeros aleatorios
+    call random_seed()
+    
 !Bucle para calcular el tiempo de escape para K simulaciones independientes
     do simulacion = 1, K
     ! Inicializacion de la red
     spin = 1
     M = sum(spin)
     intentos = 0
-   
+    
 
     !BUCLE HASTA QUE LA MAGNETIZACIÓN SEA CERO
 
         do while (M>0)
 
-        ! Inicializacion del generador de numeros aleatorios
-        call random_seed()
+      
 
         ! Generacion de numeros aleatorios
         call random_number(rx)
