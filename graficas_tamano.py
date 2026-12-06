@@ -104,3 +104,4 @@ print("Graficas guardadas correctamente.")
 print("Carpeta de resultados:", carpeta)
 
 plt.show()
+ 
