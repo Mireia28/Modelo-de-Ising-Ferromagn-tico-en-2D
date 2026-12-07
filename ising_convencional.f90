@@ -1,122 +1,73 @@
+!=======================================================================
+! Programa ISING_CONVENCIONAL
+!   Tiempo de escape del estado metaestable para UNA sola combinacion
+!   (T, H, L): K escapes con el Montecarlo estandar.
+!   Sirve para pruebas rapidas; los barridos estan en estudio_*.f90.
+!
+! Uso:   ising_convencional [T] [H] [L] [K] [dinamica] [semilla]
+!   ej.  ising_convencional 1.5 -1 10 1000 glauber 12345
+! Sin argumentos usa los valores originales de Mireia:
+!   T = 1.5, H = -1, L = 10, K = 1000, Glauber.
+!
+! Salida: resumen por pantalla y el tau de cada escape en
+!   Resultados/tau_<dinamica>_L<L>_H<H>_T<T>.dat
+!=======================================================================
 program ising_convencional
-
+    use parametros
+    use red
+    use mc_estandar
+    use utilidades
     implicit none
 
-! Parametros del modelo
-    integer, parameter :: L = 10
-    integer, parameter :: N = L*L
-    real(8), parameter :: J = 1.0d0
-    real(8) :: H, T
+    real(dp), allocatable :: tiempos(:)
+    real(dp) :: tiempo_cpu, media, desv, error
 
-! Variables del sistema
-    integer :: spin(L,L)
-    integer :: M
-    integer :: ix, iy
-    real(8) :: rx, ry
-    integer :: ixp, ixm, iyp, iym
-    integer :: vecinos
-    real(8) :: deltaE, P, r, tau
-    integer(8):: intentos
+    ! Valores por defecto (los originales de Mireia)
+    T = 1.5_dp;  H = -1.0_dp;  L = 10;  K = 1000
+    call leer_argumentos()
+    N = L*L
 
-! Variables estadisticas
-    integer, parameter :: K = 1000
-    integer :: simulacion
-    real(8) :: tiempos(K)
-    real(8) :: tau_media, desviacion, incertidumbre
+    call iniciar_aleatorios(semilla)
+    call crear_red()
+    call test_vecinos()
 
-! Variables para medir el coste computacional
-    real(8) :: cpu_inicio, cpu_final, tiempo_cpu
+    allocate(tiempos(K))
+    call serie_escapes(tiempos, tiempo_cpu)
+    call estadistica(tiempos, media, desv, error)
+    call guardar_tiempos(dinamica, tiempos)
 
-! Valores iniciales
-    H = -1.0d0
-    T = 1.5d0
+    print '(a)',          '------------------------------------------------'
+    print '(a,i0,a,i0)',  ' Red: ', L, ' x ', L
+    print '(a,f8.3)',     ' Campo H        : ', H
+    print '(a,f8.4)',     ' Temperatura T  : ', T
+    print '(a,a)',        ' Dinamica       : ', trim(dinamica)
+    print '(a,i0)',       ' Escapes K      : ', K
+    print '(a,es12.4,a,es10.2)', ' <tau> (MCSS)   : ', media, ' +- ', error
+    print '(a,f8.3)',     ' Delta_tau/<tau>: ', desv/media
+    print '(a,f10.4,a)',  ' CPU total      : ', tiempo_cpu, ' s'
+    print '(a,es12.4,a)', ' CPU por escape : ', tiempo_cpu/K, ' s'
+    ! Para 2 < |H| < 4 el nucleo critico es un solo espin volteado; en el
+    ! regimen de una gota (SD) se espera <tau> ~ 1/(N * p1), con p1 la
+    ! probabilidad de voltear un espin + rodeado de 4 vecinos +.
+    if (abs(H) > 2.0_dp .and. abs(H) < 4.0_dp) &
+        print '(a,es12.4)', ' Estimacion SD 1/(N p1): ', 1.0_dp/(N*prob(1, 4))
+    print '(a)',          '------------------------------------------------'
 
+contains
 
-!Cálculo del CPU time
-    call cpu_time(cpu_inicio)
+    subroutine leer_argumentos()
+        character(len=32) :: arg
+        integer :: nargs
 
-! Inicializacion del generador de numeros aleatorios
-    call random_seed()
-    
-!Bucle para calcular el tiempo de escape para K simulaciones independientes
-    do simulacion = 1, K
-    ! Inicializacion de la red
-    spin = 1
-    M = sum(spin)
-    intentos = 0
-    
+        nargs = command_argument_count()
+        if (nargs >= 1) then; call get_command_argument(1, arg); read(arg, *) T;       end if
+        if (nargs >= 2) then; call get_command_argument(2, arg); read(arg, *) H;       end if
+        if (nargs >= 3) then; call get_command_argument(3, arg); read(arg, *) L;       end if
+        if (nargs >= 4) then; call get_command_argument(4, arg); read(arg, *) K;       end if
+        if (nargs >= 5) then; call get_command_argument(5, dinamica);                  end if
+        if (nargs >= 6) then; call get_command_argument(6, arg); read(arg, *) semilla; end if
 
-    !BUCLE HASTA QUE LA MAGNETIZACIÓN SEA CERO
+        if (K < 2) stop 'ERROR: hace falta K >= 2 para la estadistica'
+    end subroutine leer_argumentos
 
-        do while (M>0)
-
-      
-
-        ! Generacion de numeros aleatorios
-        call random_number(rx)
-        call random_number(ry)
-
-        ! Seleccion aleatoria de un espin
-        ix = int(rx*L) + 1
-        iy = int(ry*L) + 1
-
-        ! Condiciones periodicas de contorno
-        ixp = modulo(ix,L) + 1
-        ixm = modulo(ix-2,L) + 1
-
-        iyp = modulo(iy,L) + 1
-        iym = modulo(iy-2,L) + 1
-
-        ! Suma de los cuatro primeros vecinos
-        vecinos = spin(ixp,iy) + spin(ixm,iy) + &
-                spin(ix,iyp) + spin(ix,iym)
-
-
-        ! Cálculo de la variación de energía (invertir spin aleatorio)
-        deltaE= 2.0d0 *spin(ix,iy)*(J*vecinos +H)
-    
-
-        ! Probabilidad de inversion de Glauber
-        P = 1.0d0 / (1.0d0 + exp(deltaE/T))
-
-
-        ! Numero aleatorio para aceptar o rechazar
-        call random_number(r)
-
-        if (r < P) then
-
-        M = M - 2*spin(ix,iy)
-        spin(ix,iy) = -spin(ix,iy)
-
-        end if
-        
-        
-        intentos= intentos +1
-        end do
-    
-        tau = real(intentos,8)/N !tiempo de escape (unidades MCSS pasos de montecarlo por espin)
-
-        tiempos(simulacion) = tau
-
-    end do
-
-    call cpu_time(cpu_final)
-
-    tiempo_cpu = cpu_final - cpu_inicio
-
-
-    print*, "Tamaño de la red:", L, "x", L
-    print*, "Campo externo:", H
-    print*, "Temperatura:", T
-    print*, "Número de simulaciones:", K
-
-
-    tau_media = sum(tiempos)/K
-    print *, "Tiempo de escape promedio:", tau_media, "MCSS"
-    desviacion = sqrt(sum((tiempos-tau_media)**2)/(K-1))
-
-    incertidumbre = desviacion/sqrt(real(K,8))
-    print *, "Incertidumbre del valor medio:", incertidumbre
-    print *, "Tiempo de CPU:", tiempo_cpu, " segundos"
-    print *, "Tiempo de CPU promedio por simulación:", tiempo_cpu/K, " segundos"
 end program ising_convencional

@@ -1,157 +1,118 @@
-
+!=======================================================================
+! Programa EVOLUCION_TEMPORAL
+!   UNA realizacion del escape con el Montecarlo estandar, guardando la
+!   magnetizacion M(t)/N y la configuracion completa de espines a lo
+!   largo del tiempo (figura F1: trayectorias e instantaneas).
+!
+! Uso:   evolucion_temporal [T] [H] [L] [dinamica] [semilla]
+!   ej.  evolucion_temporal 0.8 -1 10 glauber 12345   (valores por defecto)
+! Para tener varias realizaciones con los mismos (T, H, L) basta con
+! cambiar la semilla.
+!
+! Salida: Resultados/evolucion_L<L>_H<H>_T<T>_s<semilla>.dat
+!   cada fila:  tiempo (MCSS)   M/N   espines s(x,y) (y rapido, x lento)
+!
+! Guardado adaptativo: mientras M/N > 0.9 (plateau metaestable) se
+! guarda cada 10 MCSS; cuando empieza a caer, cada 1/4 de MCSS, para
+! ver bien como crece la gota. Siempre se guarda el estado final.
+!
+! Que se espera ver:
+!   - T baja (SD, una gota): plateau largo y caida brusca; en las
+!     instantaneas aparece una sola gota que crece hasta llenar la red
+!   - T alta (MD, muchas gotas): caida suave, muchas gotas a la vez
+!=======================================================================
 program evolucion_temporal
-
+    use parametros
+    use red
+    use mc_estandar
+    use utilidades
     implicit none
-    ! distintos archivos
-    character(len=100) :: nombre_archivo
 
-    ! Parametros del modelo
-    integer, parameter :: L = 10
-    integer, parameter :: N = L*L
-    real(8), parameter :: J = 1.0d0
-    real(8), parameter :: H = -1.0d0
-    real(8), parameter :: T = 0.8d0
+    integer(8) :: intentos, paso_lento, paso_rapido, paso_guardado
+    integer    :: M, u, ios
+    character(len=150) :: nombre_archivo
 
-    ! Variables del sistema
-    integer :: spin(L,L)
-    integer :: M
-    integer :: ix, iy
-    integer :: ixp, ixm, iyp, iym
-    integer :: vecinos
+    ! Valores por defecto (los originales de Mireia)
+    T = 0.8_dp;  H = -1.0_dp;  L = 10
+    call leer_argumentos()
+    N = L*L
 
-    ! Variables reales
-    real(8) :: rx, ry, r
-    real(8) :: deltaE, P
+    call iniciar_aleatorios(semilla)
+    call crear_red()
+    call test_vecinos()
+    call tabla_probabilidades()
 
-    ! Variables temporales
-    integer(8) :: intentos
-    real(8) :: tau
+    ! Frecuencias de guardado (en intentos de volteo)
+    paso_lento  = 10_8*N              ! cada 10 MCSS
+    paso_rapido = max(1, N/4)         ! cada 1/4 MCSS
 
-    ! Frecuencias de almacenamiento adaptativo
-    integer(8), parameter :: paso_lento = 10_8*N
-    integer(8), parameter :: paso_rapido = N/4
-    integer(8) :: paso_guardado
+    write(nombre_archivo, '(a,"evolucion_L",i0,"_H",f5.2,"_T",f5.3,"_s",i0,".dat")') &
+          carpeta, L, H, T, semilla
+    open(newunit=u, file=trim(nombre_archivo), status='replace', &
+         action='write', iostat=ios)
+    if (ios /= 0) stop 'ERROR: no se puede escribir. Crea la carpeta Resultados/'
 
-    ! Inicializacion del sistema
-    spin = 1
-    M = sum(spin)
+    write(u, '(a,i0,a,f6.3,a,f7.4,a,a,a,i0)') '# L=', L, '  H=', H, '  T=', T, &
+          '  dinamica=', trim(dinamica), '  semilla=', semilla
+    write(u, '(a)') '# Tiempo Magnetizacion_normalizada Espines'
+
+    ! Estado inicial: todos +1
+    spin     = 1
+    M        = N
     intentos = 0
-
-    ! Inicializacion del generador aleatorio
-    call random_seed()
-
-    ! Apertura del archivo de evolucion
-    write(nombre_archivo,'(A,I0,A,F3.1,A)') &
-        'Resultados/evolucion_L', L, '_T', T, '.dat'
-
-    open(unit=10, file=trim(nombre_archivo), &
-        status='replace', action='write')
-
-    ! Cabecera del archivo
-    write(10,'(A)') '# Tiempo Magnetizacion_normalizada Espines'
-
-    ! Guardar la configuracion inicial
     call guardar_estado()
 
-    ! Evolucion del sistema
+    ! Evolucion hasta que la magnetizacion se anula
     do while (M > 0)
-
-        ! Seleccion aleatoria de un espin
-        call random_number(rx)
-        call random_number(ry)
-
-        ix = int(rx*L) + 1
-        iy = int(ry*L) + 1
-
-        ! Condiciones periodicas de contorno
-        ixp = modulo(ix,L) + 1
-        ixm = modulo(ix-2,L) + 1
-
-        iyp = modulo(iy,L) + 1
-        iym = modulo(iy-2,L) + 1
-
-        ! Suma de los primeros vecinos
-        vecinos = spin(ixp,iy) + spin(ixm,iy) + &
-                  spin(ix,iyp) + spin(ix,iym)
-
-        ! Variacion de energia
-        deltaE = 2.0d0*spin(ix,iy)*(J*vecinos + H)
-
-        ! Probabilidad de Glauber
-        P = 1.0d0/(1.0d0 + exp(deltaE/T))
-
-        ! Aceptacion o rechazo
-        call random_number(r)
-
-        if (r < P) then
-
-            M = M - 2*spin(ix,iy)
-            spin(ix,iy) = -spin(ix,iy)
-
-        end if
-
-        ! Actualizacion del tiempo
+        call paso_mc(M)
         intentos = intentos + 1
-    
-        ! Seleccion de la frecuencia de almacenamiento
-        if (real(M,8)/N > 0.9d0) then
 
+        if (real(M, dp)/N > 0.9_dp) then
             paso_guardado = paso_lento
-
         else
-
             paso_guardado = paso_rapido
-
         end if
 
-        ! Guardado adaptativo de las configuraciones
-        if (modulo(intentos, paso_guardado) == 0 &
-            .or. M == 0) then
-
-            call guardar_estado()
-
-        end if
-
+        ! M <= 0 (y no M == 0) por si N es impar
+        if (modulo(intentos, paso_guardado) == 0 .or. M <= 0) call guardar_estado()
     end do
 
-    ! Tiempo de escape
-    tau = real(intentos,8)/N
+    close(u)
 
-    ! Cerrar archivo
-    close(10)
-
-    ! Resultados finales
-    print *, "Tamano de la red:", L
-    print *, "Temperatura:", T
-    print *, "Campo magnetico:", H
-    print *, "Magnetizacion final:", M
-    print *, "Numero de intentos:", intentos
-    print *, "Tiempo de escape:", tau, "MCSS"
-
-    print *, "Evolucion almacenada correctamente"
+    print '(a,i0,a,i0)',  ' Red             : ', L, ' x ', L
+    print '(a,f8.4)',     ' Temperatura     : ', T
+    print '(a,f8.3)',     ' Campo magnetico : ', H
+    print '(a,i0)',       ' Magnetizacion final: ', M
+    print '(a,i0)',       ' Numero de intentos : ', intentos
+    print '(a,f14.4,a)',  ' Tiempo de escape   : ', real(intentos, dp)/N, ' MCSS'
+    print '(a,a)',        ' Evolucion guardada en ', trim(nombre_archivo)
 
 contains
 
-    ! Subrutina para guardar el estado del sistema
-
+    !-------------------------------------------------------------------
+    ! Escribe una fila: tiempo (MCSS), M/N y los N espines.
+    ! Mismo orden que el programa original: fila = x, columna = y.
+    !-------------------------------------------------------------------
     subroutine guardar_estado()
+        integer :: x, y
 
-        implicit none
-
-        integer :: fila, columna
-        real(8) :: tiempo, magnetizacion
-
-        ! Tiempo en MCSS
-        tiempo = real(intentos,8)/N
-
-        ! Magnetizacion normalizada
-        magnetizacion = real(M,8)/N
-
-        ! Almacenamiento del estado completo
-        write(10,'(F16.8,1X,F16.8,*(1X,I2))') &
-            tiempo, magnetizacion, &
-            ((spin(fila,columna), columna=1,L), fila=1,L)
-
+        write(u, '(f16.8,1x,f16.8,*(1x,i2))') &
+              real(intentos, dp)/N, real(M, dp)/N, &
+              ((spin(indice(x, y)), y = 1, L), x = 1, L)
     end subroutine guardar_estado
+
+    subroutine leer_argumentos()
+        character(len=32) :: arg
+        integer :: nargs
+
+        nargs = command_argument_count()
+        if (nargs >= 1) then; call get_command_argument(1, arg); read(arg, *) T;       end if
+        if (nargs >= 2) then; call get_command_argument(2, arg); read(arg, *) H;       end if
+        if (nargs >= 3) then; call get_command_argument(3, arg); read(arg, *) L;       end if
+        if (nargs >= 4) then; call get_command_argument(4, dinamica);                  end if
+        if (nargs >= 5) then; call get_command_argument(5, arg); read(arg, *) semilla; end if
+
+        if (H >= 0.0_dp) stop 'ERROR: el campo tiene que ser negativo'
+    end subroutine leer_argumentos
 
 end program evolucion_temporal

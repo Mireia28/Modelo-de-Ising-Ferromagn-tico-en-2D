@@ -1,140 +1,90 @@
-
+!=======================================================================
+! Programa ESTUDIO_TEMPERATURA
+!   Tiempo de escape <tau> en funcion de la temperatura T, con H y L
+!   fijos. Montecarlo estandar (Glauber). K escapes para cada T.
+!
+! Uso:   estudio_temperatura [H] [L] [K] [Tmax] [Tmin] [nT]
+!   ej.  estudio_temperatura -1 10 1000 2.2 0.8 15   (valores por defecto)
+! Las temperaturas van de Tmax a Tmin en nT pasos iguales.
+!
+! Salida (en la carpeta Resultados/, que hay que crear antes):
+!   temperatura_L<L>_H<H>_K<K>.csv  -> una fila por temperatura
+!   tau_estandar_L<L>_H<H>_T<T>.dat -> tau de cada escape
+!
+! Que se espera ver (ver planning):
+!   - T baja (regimen de una gota, SD): ln<tau> recta frente a 1/T con
+!     pendiente Gamma (= 10 para H = -1) y Delta_tau/<tau> ~ 1
+!   - T alta (muchas gotas, MD): pendiente ~ Gamma/3, Delta_tau/<tau> << 1
+!   - cambio de regimen cerca del spinodal dinamico T_DSp(L)
+!=======================================================================
 program estudio_temperatura
-
+    use parametros
+    use red
+    use mc_estandar
+    use utilidades
     implicit none
 
-    ! Parametros del modelo
-    integer, parameter :: L = 10
-    integer, parameter :: N = L*L
-    real(8), parameter :: J = 1.0d0
-    real(8) :: H, T
+    real(dp), allocatable :: tiempos(:)
+    real(dp) :: Tmax, Tmin, tiempo_cpu, media, desv, error
+    integer  :: nT, it, u
+    character(len=100) :: nombre
 
-    ! Variables del sistema
-    integer :: spin(L,L)
-    integer :: M
-    integer :: ix, iy
-    integer :: ixp, ixm, iyp, iym
-    integer :: vecinos
+    ! Valores por defecto (los del estudio original de Mireia)
+    H = -1.0_dp;  L = 10;  K = 1000
+    Tmax = 2.2_dp;  Tmin = 0.8_dp;  nT = 15
+    call leer_argumentos()
+    N = L*L
 
-    ! Variables reales
-    real(8) :: rx, ry, r
-    real(8) :: deltaE, P
+    call iniciar_aleatorios(semilla)
+    call crear_red()
+    call test_vecinos()
+    allocate(tiempos(K))
 
-    ! Variables temporales
-    integer(8) :: intentos
-    real(8) :: tau
+    write(nombre, '("temperatura_L",i0,"_H",f5.2,"_K",i0,".csv")') L, H, K
+    call abrir_csv(nombre, 'Temperatura;Tiempo_medio;Incertidumbre;Delta_tau;' // &
+                   'Delta_tau/Tiempo_medio;Tiempo_CPU;CPU_por_escape', u)
 
-    ! Variables estadisticas
-    integer, parameter :: K = 1000
-    integer :: simulacion
-    real(8) :: tiempos(K)
-    real(8) :: tau_media
-    real(8) :: desviacion, incertidumbre
+    print '(a,f6.2,a,i0,a,i0)', ' Barrido en T con H = ', H, ', L = ', L, ', K = ', K
 
-    ! Temperaturas del estudio
-    integer, parameter :: NT = 15
-    integer :: it
-    real(8) :: temperaturas(NT) = (/ &
-    2.2d0, 2.1d0, 2.0d0, 1.9d0, 1.8d0, &
-    1.7d0, 1.6d0, 1.5d0, 1.4d0, 1.3d0, &
-    1.2d0, 1.1d0, 1.0d0, 0.9d0, 0.8d0 /)
+    do it = 1, nT
+        if (nT > 1) then
+            T = Tmax - (it - 1)*(Tmax - Tmin)/(nT - 1)
+        else
+            T = Tmax
+        end if
 
-    ! Tiempo de CPU
-    real(8) :: cpu_inicio, cpu_final, tiempo_cpu
+        call serie_escapes(tiempos, tiempo_cpu)
+        call estadistica(tiempos, media, desv, error)
+        call guardar_tiempos('estandar', tiempos)
 
-    ! Campo magnetico externo
-    H = -1.0d0
+        write(u, '(es16.8,6(";",es16.8))') &
+              T, media, error, desv, desv/media, tiempo_cpu, tiempo_cpu/K
+        flush(u)
 
-    ! Inicializacion del generador aleatorio
-    call random_seed()
-    ! Apertura del archivo de resultados
-    open(unit=10, & 
-    file='Resultados/temperatura_K1000.csv', &
-    status='replace', action='write', decimal='comma')
-
-    write(10,'(A)') 'Temperatura;Tiempo_medio;Incertidumbre;Tiempo_CPU'
-
-    print *, "Iniciando simulaciones..."
-
-
-    ! Bucle de temperaturas
-    do it = 1, NT
-        print *, "Simulando temperatura:", T
-        T = temperaturas(it)
-
-        call cpu_time(cpu_inicio)
-
-        ! Bucle de simulaciones
-        do simulacion = 1, K
-
-            ! Inicializacion del sistema
-            spin = 1
-            M = sum(spin)
-            intentos = 0
-
-            ! Evolucion del sistema
-            do while (M > 0)
-
-                ! Seleccion aleatoria de un espin
-                call random_number(rx)
-                call random_number(ry)
-
-                ix = int(rx*L) + 1
-                iy = int(ry*L) + 1
-
-                ! Condiciones periodicas
-                ixp = modulo(ix,L) + 1
-                ixm = modulo(ix-2,L) + 1
-
-                iyp = modulo(iy,L) + 1
-                iym = modulo(iy-2,L) + 1
-
-                ! Suma de vecinos
-                vecinos = spin(ixp,iy) + spin(ixm,iy) + &
-                          spin(ix,iyp) + spin(ix,iym)
-
-                ! Variacion de energia
-                deltaE = 2.0d0*spin(ix,iy)*(J*vecinos + H)
-
-                ! Probabilidad de Glauber
-                P = 1.0d0/(1.0d0 + exp(deltaE/T))
-
-                ! Aceptacion o rechazo
-                call random_number(r)
-
-                if (r < P) then
-
-                    M = M - 2*spin(ix,iy)
-                    spin(ix,iy) = -spin(ix,iy)
-
-                end if
-
-                intentos = intentos + 1
-
-            end do
-
-            ! Tiempo de escape en MCSS
-            tau = real(intentos,8)/N
-            tiempos(simulacion) = tau
-
-        end do
-
-        call cpu_time(cpu_final)
-        tiempo_cpu = cpu_final - cpu_inicio
-
-        ! Calculos estadisticos
-        tau_media = sum(tiempos)/K
-
-        desviacion = sqrt(sum((tiempos-tau_media)**2)/(K-1))
-
-        incertidumbre = desviacion/sqrt(real(K,8))
-        ! Guardar resultados de esta temperatura
-        write(10,'(ES16.8,";",ES16.8,";",ES16.8,";",ES16.8)') &
-        T, tau_media, incertidumbre, tiempo_cpu
-       
-
+        print '(a,f6.3,a,es11.4,a,es9.2,a,f6.3,a,f8.3,a)', &
+              ' T =', T, '   <tau> =', media, ' +-', error, &
+              '   Dtau/<tau> =', desv/media, '   CPU =', tiempo_cpu, ' s'
     end do
-    ! Cerrar el archivo
-    close(10)
-    print *, "Simulaciones finalizadas correctamente"
+
+    close(u)
+    print '(a)', ' Simulaciones finalizadas correctamente'
+
+contains
+
+    subroutine leer_argumentos()
+        character(len=32) :: arg
+        integer :: nargs
+
+        nargs = command_argument_count()
+        if (nargs >= 1) then; call get_command_argument(1, arg); read(arg, *) H;    end if
+        if (nargs >= 2) then; call get_command_argument(2, arg); read(arg, *) L;    end if
+        if (nargs >= 3) then; call get_command_argument(3, arg); read(arg, *) K;    end if
+        if (nargs >= 4) then; call get_command_argument(4, arg); read(arg, *) Tmax; end if
+        if (nargs >= 5) then; call get_command_argument(5, arg); read(arg, *) Tmin; end if
+        if (nargs >= 6) then; call get_command_argument(6, arg); read(arg, *) nT;   end if
+
+        if (K < 2)  stop 'ERROR: hace falta K >= 2 para la estadistica'
+        if (nT < 1) stop 'ERROR: hace falta nT >= 1'
+    end subroutine leer_argumentos
+
 end program estudio_temperatura
