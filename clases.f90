@@ -1,54 +1,3 @@
-!=======================================================================
-! Modulo CLASES
-!   Clasificacion de los espines en las 10 clases del n-fold way
-!   (cond-mat/0109182, sec. 5.2, tabla 1) y listas para elegir
-!   rapidamente un espin al azar dentro de una clase.
-!
-!   La probabilidad de volteo de un espin solo depende de:
-!     - su orientacion (arriba o abajo)
-!     - cuantos de sus 4 vecinos estan arriba (nup = 0..4)
-!   Hay 2 x 5 = 10 combinaciones = 10 clases:
-!
-!     clase | espin | vecinos arriba     clase | espin | vecinos arriba
-!       1   |  +1   |      4               6   |  -1   |      4
-!       2   |  +1   |      3               7   |  -1   |      3
-!       3   |  +1   |      2               8   |  -1   |      2
-!       4   |  +1   |      1               9   |  -1   |      1
-!       5   |  +1   |      0              10   |  -1   |      0
-!
-!   Es decir:  clase = 5 - nup  (espin +1)   y   clase = 10 - nup  (espin -1)
-!   con nup = (suma de los 4 vecinos + 4)/2.
-!
-!   Ejemplo:        +
-!                +  [+]  -        espin central +1, suma vecinos = 2
-!                   +             nup = 3  ->  clase 5 - 3 = 2
-!
-!   Al voltear el espin i (regla del articulo):
-!     - el propio espin cambia de clase en +5 (si pasa de +1 a -1)
-!       o en -5 (si pasa de -1 a +1);
-!     - cada uno de sus 4 vecinos gana o pierde un vecino arriba:
-!       su clase cambia en +1 (si i pasa a -1) o en -1 (si i pasa a +1).
-!   Asi solo se tocan 5 espines por volteo, no los N.
-!
-!   Estructuras de datos (nombres del articulo entre parentesis):
-!     n_clase(c)  (NNCLS) : cuantos espines hay en la clase c
-!     loc(j, c)   (LOC)   : lista de los espines de la clase c; solo las
-!                           posiciones j = 1..n_clase(c) estan en uso y
-!                           el orden dentro de la lista no importa
-!     look(i)     (LOOK)  : posicion del espin i dentro de su lista
-!     cls(i)      (LOOC)  : clase del espin i
-!   Siempre se cumple  loc(look(i), cls(i)) = i.
-!   Elegir un espin al azar de la clase c: j al azar en 1..n_clase(c)
-!   e i = loc(j, c). Cuesta lo mismo sea cual sea el tamano de la red.
-!
-!   Contenido:
-!     clase(i)          : clase del espin i calculada desde cero
-!     tabla_clases      : p(1:10), probabilidad de volteo de cada clase
-!     iniciar_clases    : clasifica todos los espines (al empezar)
-!     voltear(i, M)     : voltea el espin i y actualiza clases, listas y M
-!     elegir_espin(c)   : un espin al azar de la clase c
-!     comprobar_clases  : test de todo lo anterior
-!=======================================================================
 module clases
     use parametros
     use red
@@ -64,14 +13,14 @@ module clases
 
 contains
 
-    !-------------------------------------------------------------------
+    !PARA EL TEST
     ! Clase del espin i, calculada desde cero a partir de la red
-    !-------------------------------------------------------------------
+
     integer function clase(i)
         integer, intent(in) :: i
         integer :: nup
 
-        nup = (suma_vecinos(i) + 4)/2        ! vecinos arriba (0..4)
+        nup = (suma_vecinos(i) + 4)/2        
         if (spin(i) == 1) then
             clase = 5 - nup
         else
@@ -181,11 +130,6 @@ contains
         cls(i)              = c
     end subroutine poner
 
-    !-------------------------------------------------------------------
-    ! Saca el espin i de la lista de su clase: el ultimo espin de esa
-    ! lista ocupa el hueco que deja i y la lista se acorta en 1.
-    ! (Si i ya era el ultimo, simplemente se acorta la lista.)
-    !-------------------------------------------------------------------
     subroutine quitar(i)
         integer, intent(in) :: i
         integer :: c, hueco, ultimo

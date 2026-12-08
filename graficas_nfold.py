@@ -12,7 +12,8 @@ y hace, para cada CSV, cuatro figuras en Resultados/figuras/:
          ln<tau> = a + Gamma/T en el regimen de una gota (SD). Debajo, la
          diferencia de cada metodo con el n-fold discreto en unidades de su
          error: si los metodos coinciden, los puntos caen entre -2 y +2.
-  F4     eficiencia_<...>.png : CPU por escape frente a 1/T.
+  F4     eficiencia_<...>.png : CPU por escape frente a 1/T, con el ajuste
+         CPU ~ exp(Gamma/T) del MC estandar.
   F3     distribucion_<...>.png : fraccion de sistemas que aun no han
          escapado, P_not(t), a la T mas baja con MC estandar, con los dos
          metodos y la exponencial exp(-t/<tau>) esperada en SD.
@@ -125,22 +126,48 @@ def figura_validacion(d, L, H, K, nombre):
 
 def figura_eficiencia(d, L, H, K, nombre):
     fig, ax = plt.subplots(figsize=(7, 4.5))
+
+    # Puntos de simulacion: circulos rellenos, sin lineas que los unan
     for m in ("est", "nfd"):
         ok = d[f"cpu_{m}"].notna()
-        ax.plot(1 / d["T"][ok], d[f"cpu_{m}"][ok], color=ESTILO[m]["color"],
-                marker=ESTILO[m]["marker"], label=ESTILO[m]["label"])
+        ax.plot(1 / d["T"][ok], d[f"cpu_{m}"][ok], ls="none", marker="o", ms=7,
+                color=ESTILO[m]["color"], label=ESTILO[m]["label"])
+
+    # Ajuste del MC estandar: CPU ~ <tau> ~ exp(Gamma/T).
+    # Solo puntos con 1/T >= XMIN_AJUSTE: a T alta el CPU por escape es
+    # de microsegundos y cpu_time no lo mide bien.
+    XMIN_AJUSTE = 1.1
+    ok = d["cpu_est"].notna() & (1 / d["T"] >= XMIN_AJUSTE)
+    if ok.sum() >= 2:
+        x = 1 / d["T"][ok]
+        pend, orden = np.polyfit(x, np.log(d["cpu_est"][ok]), 1)
+        xx = np.linspace(x.min(), x.max(), 50)
+        ax.plot(xx, np.exp(orden + pend * xx), color=ESTILO["est"]["color"],
+                lw=1.2, ls="--", zorder=0,
+                label=fr"ajuste estándar $\propto e^{{\Gamma/T}}$, $\Gamma$ = {pend:.1f}")
+        print(f"  F4: pendiente del coste del estandar = {pend:.2f} "
+              f"(deberia parecerse a Gamma)")
+
     ax.set_yscale("log")
     ax.set_xlabel(r"$1/T$")
     ax.set_ylabel("tiempo de CPU por escape (s)")
-    ax.set_title(f"Coste computacional, L = {L}, H = {H:g}", loc="left")
-    ax.legend(loc="upper right")      # la curva del estandar sube por la izquierda
+    ax.set_title(f"Coste computacional, L = {L}, H = {H:g}")    # centrado
 
+    # Leyenda en un recuadro blanco, arriba a la izquierda. Se amplia el eje y
+    # por arriba (x30 en escala log) para dejarle sitio sin tapar ningun punto.
+    ymin, ymax = ax.get_ylim()
+    ax.set_ylim(ymin, ymax * 30)
+    ax.legend(loc="upper left", frameon=True, facecolor="white",
+              edgecolor="#cccccc", framealpha=1)
+
+    # Ganancia del n-fold way a la T mas baja con los dos metodos
     ambos = d["cpu_est"].notna()
-    fila = d[ambos].iloc[-1]                     # T mas baja con los dos metodos
+    fila = d[ambos].iloc[-1]
     ganancia = fila["cpu_est"] / fila["cpu_nfd"]
     ax.annotate(f"×{ganancia:,.0f} más rápido\na T = {fila['T']:.3f}".replace(",", " "),
                 xy=(1 / fila["T"], math.sqrt(fila["cpu_est"] * fila["cpu_nfd"])),
                 xytext=(10, 0), textcoords="offset points", va="center", fontsize=10)
+
     fig.savefig(os.path.join(SALIDA, f"eficiencia_{nombre}.png"))
     plt.close(fig)
     print(f"  F4: a T = {fila['T']:.3f} el n-fold way es x{ganancia:.0f} mas rapido")
@@ -157,14 +184,16 @@ def figura_distribucion(d, L, H, nombre):
             return
         t = np.sort(tau)
         pnot = 1 - np.arange(1, len(t) + 1) / len(t)  # fraccion con tau > t
-        ax.step(t, pnot, where="post", color=ESTILO[m]["color"],
-                label=ESTILO[m]["label"])
+        ax.step(t[:-1], pnot[:-1], where="post", color=ESTILO[m]["color"],
+                label=ESTILO[m]["label"])             # sin el ultimo: P_not = 0
     media = d["tau_nfd"][ambos].iloc[-1]
     x = np.linspace(0, t.max(), 200)
     ax.plot(x, np.exp(-x / media), color="#555555", lw=1.2, ls="--",
             label=r"$e^{-t/\langle\tau\rangle}$ (una gota, SD)")
     ax.set_yscale("log")
-    ax.set_ylim(1e-3, 1.1)
+    ax.set_ylim(0.5 / len(t), 1.1)
+    # Eje t en notacion cientifica: numeros cortos y el factor x10^n al final
+    ax.ticklabel_format(axis="x", style="sci", scilimits=(0, 0), useMathText=True)
     ax.set_xlabel("t (MCSS)")
     ax.set_ylabel(r"$P_{\rm not}(t)$")
     ax.set_title(f"Sistemas que aún no han escapado, L = {L}, H = {H:g}, T = {T:.3f}",
