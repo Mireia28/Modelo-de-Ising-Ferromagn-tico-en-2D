@@ -2,9 +2,9 @@
 graficas_nfold.py -- Figuras del n-fold way (parte de Lucia)
 
 Lee los CSV que escribe el programa `comparacion` en Resultados/
-    comparacion_L<L>_H<H>_K<K>.csv
+    comparacion_L<L>_H<H>_K<K>_s<semilla>.csv
 y los tau de cada escape
-    tau_<metodo>_L<L>_H<H>_T<T>.dat
+    tau_<metodo>_L<L>_H<H>_T<T>_s<semilla>.dat
 y hace, para cada CSV, cuatro figuras en Resultados/figuras/:
 
   F2+F5  validacion_<...>.png : <tau> frente a 1/T con los tres metodos
@@ -17,6 +17,8 @@ y hace, para cada CSV, cuatro figuras en Resultados/figuras/:
   F3     distribucion_<...>.png : fraccion de sistemas que aun no han
          escapado, P_not(t), a la T mas baja con MC estandar, con los dos
          metodos y la exponencial exp(-t/<tau>) esperada en SD.
+
+(Tambien lee los CSV antiguos sin _s<semilla> en el nombre.)
 
 Uso:   python graficas_nfold.py
        (desde la carpeta donde esta Resultados/)
@@ -65,9 +67,9 @@ def barrera_teorica(H, J=1.0):
     return 8 * J * lc - 2 * abs(H) * (lc**2 - lc + 1)
 
 
-def leer_tau(metodo, L, H, T):
+def leer_tau(metodo, L, H, T, sufijo=""):
     """Tau de cada escape (MCSS), del fichero que escribe guardar_tiempos."""
-    f = os.path.join(CARPETA, f"tau_{metodo}_L{L}_H{H:5.2f}_T{T:5.3f}.dat")
+    f = os.path.join(CARPETA, f"tau_{metodo}_L{L}_H{H:5.2f}_T{T:5.3f}{sufijo}.dat")
     return np.loadtxt(f, comments="#") if os.path.exists(f) else None
 
 
@@ -134,10 +136,10 @@ def figura_eficiencia(d, L, H, K, nombre):
                 color=ESTILO[m]["color"], label=ESTILO[m]["label"])
 
     # Ajuste del MC estandar: CPU ~ <tau> ~ exp(Gamma/T).
-    # Solo puntos con 1/T >= XMIN_AJUSTE: a T alta el CPU por escape es
-    # de microsegundos y cpu_time no lo mide bien.
-    XMIN_AJUSTE = 1.1
-    ok = d["cpu_est"].notna() & (1 / d["T"] >= XMIN_AJUSTE)
+    # Solo en el regimen de una gota (SD, Dtau/<tau> > 0.9), como el ajuste
+    # de Arrhenius: a T alta (MD) la pendiente es otra y, ademas, el CPU por
+    # escape es de microsegundos y cpu_time no lo mide bien.
+    ok = d["cpu_est"].notna() & (d["Dtau/tau_nfd"] > 0.9)
     if ok.sum() >= 2:
         x = 1 / d["T"][ok]
         pend, orden = np.polyfit(x, np.log(d["cpu_est"][ok]), 1)
@@ -173,25 +175,26 @@ def figura_eficiencia(d, L, H, K, nombre):
     print(f"  F4: a T = {fila['T']:.3f} el n-fold way es x{ganancia:.0f} mas rapido")
 
 
-def figura_distribucion(d, L, H, nombre):
+def figura_distribucion(d, L, H, nombre, sufijo=""):
     ambos = d["tau_est"].notna()
     T = d["T"][ambos].iloc[-1]                   # T mas baja con MC estandar
     fig, ax = plt.subplots(figsize=(7, 4.5))
     for m, metodo in (("est", "estandar"), ("nfd", "nfold")):
-        tau = leer_tau(metodo, L, H, T)
+        tau = leer_tau(metodo, L, H, T, sufijo)
         if tau is None:
             print(f"  F3: falta el fichero tau_{metodo} para T = {T}")
+            plt.close(fig)
             return
         t = np.sort(tau)
         pnot = 1 - np.arange(1, len(t) + 1) / len(t)  # fraccion con tau > t
-        ax.step(t[:-1], pnot[:-1], where="post", color=ESTILO[m]["color"],
-                label=ESTILO[m]["label"])             # sin el ultimo: P_not = 0
+        ax.step(t, pnot, where="post", color=ESTILO[m]["color"],
+                label=ESTILO[m]["label"])
     media = d["tau_nfd"][ambos].iloc[-1]
     x = np.linspace(0, t.max(), 200)
     ax.plot(x, np.exp(-x / media), color="#555555", lw=1.2, ls="--",
             label=r"$e^{-t/\langle\tau\rangle}$ (una gota, SD)")
     ax.set_yscale("log")
-    ax.set_ylim(0.5 / len(t), 1.1)
+    ax.set_ylim(1e-3, 1.1)
     # Eje t en notacion cientifica: numeros cortos y el factor x10^n al final
     ax.ticklabel_format(axis="x", style="sci", scilimits=(0, 0), useMathText=True)
     ax.set_xlabel("t (MCSS)")
@@ -212,9 +215,10 @@ def main():
         return
 
     for f in ficheros:
-        L, H, K = re.search(r"_L(\d+)_H\s*(-?[\d.]+)_K(\d+)", f).groups()
+        L, H, K, s = re.search(r"_L(\d+)_H\s*(-?[\d.]+)_K(\d+)(?:_s(\d+))?\.csv", f).groups()
         L, H, K = int(L), float(H), int(K)
-        nombre = f"L{L}_H{H:.2f}"
+        sufijo = f"_s{s}" if s else ""           # CSV antiguos: sin semilla
+        nombre = f"L{L}_H{H:.2f}_K{K}{sufijo}"
         print(f"{os.path.basename(f)}")
 
         d = pd.read_csv(f, sep=";", decimal=",", skipinitialspace=True)
@@ -225,7 +229,7 @@ def main():
 
         figura_validacion(d, L, H, K, nombre)
         figura_eficiencia(d, L, H, K, nombre)
-        figura_distribucion(d, L, H, nombre)
+        figura_distribucion(d, L, H, nombre, sufijo)
 
     print(f"Figuras guardadas en {SALIDA}/")
 
