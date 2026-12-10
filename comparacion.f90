@@ -6,21 +6,30 @@
 !     - n-fold way, tiempo continuo  (eq. 49, aproximado)
 !   Sirve para:
 !     F2  validacion: <tau> de los tres metodos deben coincidir
-!     F4  eficiencia: CPU por escape de cada metodo frente a 1/T
+!     F4  eficiencia: CPU por escape y CPU para el mismo error frente a 1/T
 !     F5  Arrhenius a T baja (solo n-fold way, donde el estandar no llega)
 !     F11 tiempo discreto frente a continuo
 !
-! Uso:   comparacion [H] [L] [K] [Tmax] [Tmin] [nT] [Tmin_estandar]
-!   ej.  comparacion -3 10 1000 0.35 0.15 9 0.15   (valores por defecto)
-! Las temperaturas van de Tmax a Tmin en nT pasos iguales.
+! Uso:   comparacion [H] [L] [K] [Tmax] [Tmin] [nT] [Tmin_estandar] [semilla]
+!   ej.  comparacion -3 10 20000 1.0 0.05 39 0.15 12345
+!        (valores por defecto: -3 10 1000 1.0 0.05 39 0.15 12345)
+!
+! Temperaturas: nT puntos EQUIESPACIADOS EN 1/T entre 1/Tmax y 1/Tmin
+! (todas las graficas van frente a 1/T). Con los valores por defecto,
+! 1/T = 1.0, 1.5, 2.0, ..., 20.0  ->  T = 1.0 ... 0.05 en un solo comando:
+! cubre el cruce de eficiencia (T alta), la validacion y el regimen de
+! una gota a T baja.
 ! El MC estandar solo se ejecuta para T >= Tmin_estandar (a T menor
 ! tardaria demasiado); por debajo solo se usa el n-fold way.
 ! Orden de magnitud del coste del estandar con H = -3, L = 10:
 !   <tau> ~ e^{2/T}/N MCSS  ->  T = 0.15: segundos; T = 0.1: horas.
 !
+! Para barras de error de la CPU: repetir con varias semillas. La
+! semilla va en el nombre de todos los ficheros, asi no se sobrescriben.
+!
 ! Salida (en la carpeta Resultados/, que hay que crear antes):
-!   comparacion_L<L>_H<H>_K<K>.csv  -> una fila por temperatura
-!   tau_<metodo>_L<L>_H<H>_T<T>.dat -> tau de cada escape, con
+!   comparacion_L<L>_H<H>_K<K>_s<semilla>.csv -> una fila por temperatura
+!   tau_<metodo>_L<L>_H<H>_T<T>_s<semilla>.dat -> tau de cada escape, con
 !       metodo = estandar, nfold, nfold_continuo
 !=======================================================================
 program comparacion
@@ -33,36 +42,41 @@ program comparacion
     implicit none
 
     real(dp), allocatable :: tiempos(:)
-    real(dp) :: Tmax, Tmin, Tmin_estandar, cpu, media, desv, error
+    real(dp) :: Tmax, Tmin, Tmin_estandar, cpu, media, desv, error, beta
     integer  :: nT, it, u
     character(len=100) :: nombre
+    character(len=20)  :: sufijo
 
     H = -3.0_dp;  L = 10;  K = 1000
-    Tmax = 0.35_dp;  Tmin = 0.15_dp;  nT = 9;  Tmin_estandar = 0.15_dp
+    Tmax = 1.0_dp;  Tmin = 0.05_dp;  nT = 39;  Tmin_estandar = 0.15_dp
     call leer_argumentos()
     N = L*L
+    write(sufijo, '("_s",i0)') semilla
 
     call iniciar_aleatorios(semilla)
     call crear_red()
     call test_vecinos()
     allocate(tiempos(K))
 
-    write(nombre, '("comparacion_L",i0,"_H",f5.2,"_K",i0,".csv")') L, H, K
+    write(nombre, '("comparacion_L",i0,"_H",f5.2,"_K",i0,a,".csv")') L, H, K, trim(sufijo)
     call abrir_csv(nombre, 'Temperatura;' // &
         'tau_est;err_est;Dtau/tau_est;CPU_esc_est;' // &
         'tau_nfd;err_nfd;Dtau/tau_nfd;CPU_esc_nfd;' // &
         'tau_nfc;err_nfc;Dtau/tau_nfc;CPU_esc_nfc', u)
 
-    print '(a,f6.2,a,i0,a,i0)', ' Comparacion de metodos con H = ', H, ', L = ', L, ', K = ', K
+    print '(a,f6.2,a,i0,a,i0,a,i0)', ' Comparacion de metodos con H = ', H, ', L = ', L, &
+          ', K = ', K, ', semilla = ', semilla
     print '(a)', '                       <tau> (MCSS)      error   Dtau/<tau>  CPU/escape (s)'
 
     do it = 1, nT
+        ! Puntos equiespaciados en 1/T
         if (nT > 1) then
-            T = Tmax - (it - 1)*(Tmax - Tmin)/(nT - 1)
+            beta = 1.0_dp/Tmax + (it - 1)*(1.0_dp/Tmin - 1.0_dp/Tmax)/(nT - 1)
         else
-            T = Tmax
+            beta = 1.0_dp/Tmax
         end if
-        print '(a,f6.3)', ' T =', T
+        T = 1.0_dp/beta
+        print '(a,f7.4,a,f6.2)', ' T =', T, '   1/T =', beta
         write(u, '(es16.8)', advance='no') T
 
         ! MC estandar (solo si no es demasiado lento)
@@ -101,7 +115,7 @@ contains
         character(len=*), intent(in) :: etiqueta, metodo
 
         call estadistica(tiempos, media, desv, error)
-        call guardar_tiempos(metodo, tiempos)
+        call guardar_tiempos(metodo, tiempos, trim(sufijo))
         write(u, '(4(";",es16.8))', advance='no') media, error, desv/media, cpu/K
         print '(a,es12.4,a,es9.2,f10.3,es14.3)', etiqueta, media, ' +-', error, &
               desv/media, cpu/K
@@ -119,10 +133,12 @@ contains
         if (nargs >= 5) then; call get_command_argument(5, arg); read(arg, *) Tmin;          end if
         if (nargs >= 6) then; call get_command_argument(6, arg); read(arg, *) nT;            end if
         if (nargs >= 7) then; call get_command_argument(7, arg); read(arg, *) Tmin_estandar; end if
+        if (nargs >= 8) then; call get_command_argument(8, arg); read(arg, *) semilla;       end if
 
         if (K < 2)  stop 'ERROR: hace falta K >= 2 para la estadistica'
         if (nT < 1) stop 'ERROR: hace falta nT >= 1'
         if (H >= 0.0_dp) stop 'ERROR: el campo tiene que ser negativo'
+        if (Tmin <= 0.0_dp .or. Tmin > Tmax) stop 'ERROR: hace falta 0 < Tmin <= Tmax'
     end subroutine leer_argumentos
 
 end program comparacion

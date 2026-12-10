@@ -51,16 +51,23 @@ contains
     ! Guarda el tau de cada escape (para histogramas y para la fraccion
     ! de sistemas que aun no han escapado). El nombre lleva los
     ! parametros y la cabecera los repite:
-    !   Resultados/tau_<metodo>_L<L>_H<H>_T<T>.dat
+    !   Resultados/tau_<metodo>_L<L>_H<H>_T<T><sufijo>.dat
+    ! El sufijo es opcional (comparacion pone '_s<semilla>' para que
+    ! las series con distintas semillas no se sobrescriban).
     !-------------------------------------------------------------------
-    subroutine guardar_tiempos(metodo, tiempos)
-        character(len=*), intent(in) :: metodo
-        real(dp),         intent(in) :: tiempos(:)
+    subroutine guardar_tiempos(metodo, tiempos, sufijo)
+        character(len=*), intent(in)           :: metodo
+        real(dp),         intent(in)           :: tiempos(:)
+        character(len=*), intent(in), optional :: sufijo
         character(len=150) :: fichero
+        character(len=30)  :: suf
         integer :: u, ios
 
-        write(fichero, '(a,"tau_",a,"_L",i0,"_H",f5.2,"_T",f5.3,".dat")') &
-              carpeta, trim(metodo), L, H, T
+        suf = ''
+        if (present(sufijo)) suf = sufijo
+
+        write(fichero, '(a,"tau_",a,"_L",i0,"_H",f5.2,"_T",f5.3,a,".dat")') &
+              carpeta, trim(metodo), L, H, T, trim(suf)
         open(newunit=u, file=trim(fichero), status='replace', &
              action='write', iostat=ios)
         if (ios /= 0) stop 'ERROR: no se puede escribir. Crea la carpeta Resultados/'

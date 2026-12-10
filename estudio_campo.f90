@@ -13,7 +13,7 @@
 ! Sin argumentos usa la lista original de Mireia (T = 1.5, L = 10):
 !   H = -3, -2.5, -2.25, -2, -1.75, -1.5, -1.25, -1, -0.75, -0.5
 !
-! Salida (en la carpeta Resultados/, que hay que crear antes):
+! Salida (en la carpeta Resultados/):
 !   campo_L<L>_T<T>_K<K>.csv         -> una fila por campo (estandar)
 !   campo_nfold_L<L>_T<T>_K<K>.csv   -> una fila por campo (n-fold way)
 !   tau_<metodo>_L<L>_H<H>_T<T>.dat  -> tau de cada escape
@@ -44,7 +44,6 @@ program estudio_campo
     character(len=100) :: nombre
     character(len=10)  :: metodo
 
-    ! Valores por defecto (los del estudio original de Mireia)
     T = 1.5_dp;  L = 10;  K = 1000
     nH = 0                          ! 0 = usar la lista de Mireia
     metodo = 'estandar'
